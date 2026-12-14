@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useSettings } from "../../../hooks/useSettings";
 import {
   commands,
@@ -36,8 +37,10 @@ type PostProcessProviderState = {
 };
 
 const APPLE_PROVIDER_ID = "apple_intelligence";
+export const STYLES_PROVIDER_ID = "local_styles";
 
 export const usePostProcessProviderState = (): PostProcessProviderState => {
+  const { t } = useTranslation();
   const {
     settings,
     isUpdating,
@@ -58,6 +61,7 @@ export const usePostProcessProviderState = (): PostProcessProviderState => {
   }, [providers, settings?.post_process_provider_id]);
 
   const selectedProvider = useMemo(() => {
+    if (selectedProviderId === STYLES_PROVIDER_ID) return undefined;
     return (
       providers.find((provider) => provider.id === selectedProviderId) ||
       providers[0]
@@ -75,11 +79,14 @@ export const usePostProcessProviderState = (): PostProcessProviderState => {
   const model = settings?.post_process_models?.[selectedProviderId] ?? "";
 
   const providerOptions = useMemo<DropdownOption[]>(() => {
-    return providers.map((provider) => ({
-      value: provider.id,
-      label: provider.label,
-    }));
-  }, [providers]);
+    return [
+      { value: STYLES_PROVIDER_ID, label: t("styles.title") },
+      ...providers.map((provider) => ({
+        value: provider.id,
+        label: provider.label,
+      })),
+    ];
+  }, [providers, t]);
 
   const handleProviderSelect = useCallback(
     async (providerId: string) => {
@@ -105,7 +112,10 @@ export const usePostProcessProviderState = (): PostProcessProviderState => {
       // a previous provider/base_url can persist and silently 404 at runtime.
       // Skip when the provider isn't configured yet (no API key / empty base URL)
       // to avoid unnecessary backend errors.
-      if (providerId !== APPLE_PROVIDER_ID) {
+      if (
+        providerId !== APPLE_PROVIDER_ID &&
+        providerId !== STYLES_PROVIDER_ID
+      ) {
         const provider = providers.find((p) => p.id === providerId);
         const apiKey = settings?.post_process_api_keys?.[providerId] ?? "";
         const hasBaseUrl = (provider?.base_url ?? "").trim() !== "";

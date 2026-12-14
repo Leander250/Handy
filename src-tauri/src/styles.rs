@@ -5,6 +5,8 @@ use std::sync::Mutex;
 use tauri::AppHandle;
 use tauri_plugin_store::StoreExt;
 
+pub const PROVIDER_ID: &str = "local_styles";
+
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, Type, PartialEq, Eq, Hash)]
 #[serde(rename_all = "snake_case")]
 pub enum Category {
@@ -25,7 +27,6 @@ pub enum WritingStyle {
 #[derive(Clone, Debug, Serialize, Deserialize, Type)]
 #[serde(default)]
 pub struct StyleSettings {
-    pub enabled: bool,
     pub model_id: String,
     pub default_category: Category,
     pub categories: HashMap<Category, WritingStyle>,
@@ -36,7 +37,6 @@ pub struct StyleSettings {
 impl Default for StyleSettings {
     fn default() -> Self {
         Self {
-            enabled: false,
             model_id: "qwen25".to_string(),
             default_category: Category::Other,
             categories: HashMap::from([
@@ -116,6 +116,15 @@ impl StyleSettings {
 
 const STORE: &str = "styles.json";
 static RECORDING_STYLE: Mutex<Option<StyleSelection>> = Mutex::new(None);
+
+/// Read the switch used by older builds before Styles became a provider.
+pub fn was_enabled(app: &AppHandle) -> bool {
+    app.store(crate::portable::store_path(STORE))
+        .ok()
+        .and_then(|store| store.get("styles"))
+        .and_then(|value| value.get("enabled")?.as_bool())
+        .unwrap_or(false)
+}
 
 #[tauri::command]
 #[specta::specta]
@@ -223,39 +232,20 @@ fn windows_foreground_app() -> Option<String> {
     }
 }
 
-pub fn capture(app: &AppHandle, custom_prompt: bool) {
-    let settings = get_style_settings(app.clone());
-    let style = if settings.enabled && !custom_prompt {
+pub fn capture(app: &AppHandle, enabled: bool) {
+    let style = enabled.then(|| {
+        let settings = get_style_settings(app.clone());
         let app_id = foreground_app();
-        let selection = settings.style_for(app_id.as_deref());
-        #[cfg(debug_assertions)]
-        eprintln!(
-            "[styles] app={:?} category_source={} category={:?} style={:?} technical_context={} model={}",
-            app_id,
-            if app_id.as_ref().is_some_and(|id| settings.category_for_app(id).is_some()) {
-                "app rule"
-            } else if app_id.is_some() {
-                "default (no app rule)"
-            } else {
-                "default (foreground app unavailable)"
-            },
-            selection.category,
-            selection.style,
-            selection.technical_context,
-            settings.model_id
-        );
-        Some(selection)
-    } else {
-        #[cfg(debug_assertions)]
-        eprintln!(
-            "[styles] skipped: enabled={}, custom_post_process={}",
-            settings.enabled, custom_prompt
-        );
-        None
-    };
+        settings.style_for(app_id.as_deref())
+    });
     if let Ok(mut current) = RECORDING_STYLE.lock() {
         *current = style;
     }
+}
+
+/// Use the default category when there is no foreground app to classify.
+pub fn default_selection(app: &AppHandle) -> StyleSelection {
+    get_style_settings(app.clone()).style_for(None)
 }
 pub fn take() -> Option<StyleSelection> {
     RECORDING_STYLE.lock().ok()?.take()
@@ -386,7 +376,6 @@ mod tests {
     #[test]
     fn defaults_and_rules() {
         let mut settings = StyleSettings::default();
-        assert!(!settings.enabled);
         assert_eq!(settings.style_for(None).style, WritingStyle::VeryCasual);
         settings.apps.insert("editor".into(), Category::Work);
         assert_eq!(

@@ -1000,8 +1000,6 @@
   "styles": {
     "title": "Styles",
     "description": "Choose how dictation is written for each app.",
-    "enable": "Use styles for dictation",
-    "enableDescription": "Uses a downloaded local text model for normal dictation. The post-processing shortcut still uses its custom prompt.",
     "defaultCategory": "Default category",
     "defaultDescription": "Used when no app rule matches or app detection is unavailable.",
     "categories": {
@@ -1044,9 +1042,8 @@
     "unavailable": "Could not detect the app. The default category will be used. On Linux, app detection supports X11 and Hyprland, Sway, and Niri on Wayland; other desktops may restrict access.",
     "assign": "Choose category",
     "remove": "Remove",
-    "providerTitle": "Style processing model",
-    "providerDescription": "Styles require a configured post-processing provider and model. Text is sent to the selected provider.",
-    "skipped": "Local style processing failed or the model is not downloaded. The original transcription was used.",
+    "providerDescription": "Styles refines regular dictation on this device using the model below.",
+    "shortcutDescription": "Use the post-processing shortcut to refine a dictation with the selected provider and prompt.",
     "saveError": "Could not save or load style settings.",
     "optionDescriptions": {
       "formal": "Standard capitalization and punctuation, with a polished tone.",
@@ -1055,6 +1052,7 @@
     },
     "localModels": "Local style models",
     "localModelsDescription": "Download a model to refine dictation on this device. Small models can make mistakes; review important text.",
+    "modelRequired": "Download and select a local model to use Styles.",
     "modelSize": "{{size}} MB",
     "downloadProgress": "Downloading: {{percent}}%",
     "download": "Download",

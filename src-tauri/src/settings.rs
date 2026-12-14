@@ -1090,6 +1090,10 @@ impl Default for AppSettings {
 pub const LANGUAGE_DETECTION_WINDOW_SECS: std::ops::RangeInclusive<u32> = 2..=30;
 
 impl AppSettings {
+    pub fn local_styles_enabled(&self) -> bool {
+        self.post_process_enabled && self.post_process_provider_id == crate::styles::PROVIDER_ID
+    }
+
     /// Samples (16 kHz) of speech the language detector hears.
     pub fn language_detection_window_samples(&self) -> usize {
         let (min, max) = LANGUAGE_DETECTION_WINDOW_SECS.into_inner();
@@ -1168,8 +1172,18 @@ pub fn get_settings(app: &AppHandle) -> AppSettings {
         default_settings
     };
 
-    if ensure_post_process_defaults(&mut settings) {
+    let migrate_styles = !store.has("styles_provider_migrated");
+    let mut updated = ensure_post_process_defaults(&mut settings);
+    if migrate_styles && crate::styles::was_enabled(app) {
+        settings.post_process_provider_id = crate::styles::PROVIDER_ID.into();
+        settings.post_process_enabled = true;
+        updated = true;
+    }
+    if updated {
         store.set("settings", serde_json::to_value(&settings).unwrap());
+    }
+    if migrate_styles {
+        store.set("styles_provider_migrated", serde_json::Value::Bool(true));
     }
 
     settings

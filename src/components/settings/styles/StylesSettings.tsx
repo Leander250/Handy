@@ -3,18 +3,13 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useTranslation } from "react-i18next";
 import { notify } from "@/stores/noticeStore";
-import {
-  Dropdown,
-  SettingContainer,
-  SettingsGroup,
-  ToggleSwitch,
-} from "@/components/ui";
+import { Dropdown, SettingContainer, SettingsGroup } from "@/components/ui";
+import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 
 type Category = "personal" | "work" | "email" | "other";
 type WritingStyle = "formal" | "casual" | "very_casual";
 type StyleSettings = {
-  enabled: boolean;
   model_id: string;
   default_category: Category;
   categories: Record<Category, WritingStyle>;
@@ -46,7 +41,7 @@ export const StylesSettings: React.FC = () => {
     Partial<Record<Category, string>>
   >({});
   const [promptCategory, setPromptCategory] = useState<Category>("personal");
-  const [models, setModels] = useState<StyleModel[]>([]);
+  const [models, setModels] = useState<StyleModel[] | null>(null);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [downloading, setDownloading] = useState<string | null>(null);
   const refreshModels = () =>
@@ -141,19 +136,107 @@ export const StylesSettings: React.FC = () => {
   );
   const selectedAppInfo = knownApps.find((app) => app.id === selectedApp);
   return (
-    <div className="max-w-3xl w-full mx-auto space-y-6">
+    <>
+      <SettingsGroup
+        title={t("styles.localModels")}
+        description={t("styles.localModelsDescription")}
+      >
+        {models &&
+          !models.some(
+            (model) => model.id === settings.model_id && model.downloaded,
+          ) && (
+            <Alert variant="warning" contained>
+              {t("styles.modelRequired")}
+            </Alert>
+          )}
+        {models?.map((model) => (
+          <div key={model.id} className="flex items-center gap-3 p-4">
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-medium">{model.name}</p>
+              <p className="text-xs text-ink-3">
+                {t(`styles.modelDescriptions.${model.id}`)}
+              </p>
+              <p className="text-xs text-ink-3">
+                {t("styles.modelSize", {
+                  size: Math.round(model.size / 1000000),
+                })}
+              </p>
+              {progress?.id === model.id && downloading === model.id && (
+                <p className="text-xs text-ink-3">
+                  {t("styles.downloadProgress", {
+                    percent: Math.round(
+                      (progress.received / progress.total) * 100,
+                    ),
+                  })}
+                </p>
+              )}
+            </div>
+            {model.downloaded ? (
+              <>
+                <Button
+                  variant={
+                    settings.model_id === model.id ? "primary" : "secondary"
+                  }
+                  size="sm"
+                  disabled={saving}
+                  onClick={() => void save({ ...settings, model_id: model.id })}
+                >
+                  {settings.model_id === model.id
+                    ? t("styles.selected")
+                    : t("styles.select")}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={saving || !!downloading}
+                  onClick={async () => {
+                    try {
+                      await invoke("delete_style_model", { id: model.id });
+                      await refreshModels();
+                    } catch {
+                      notify({ title: t("styles.modelError") });
+                    }
+                  }}
+                >
+                  {t("styles.deleteModel")}
+                </Button>
+              </>
+            ) : (
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={!!downloading && downloading !== model.id}
+                onClick={async () => {
+                  if (downloading === model.id) {
+                    await invoke("cancel_style_model_download");
+                    return;
+                  }
+                  setDownloading(model.id);
+                  setProgress(null);
+                  try {
+                    await invoke("download_style_model", { id: model.id });
+                    await refreshModels();
+                  } catch (error) {
+                    if (String(error) !== "cancelled")
+                      notify({ title: t("styles.modelError") });
+                  } finally {
+                    setDownloading(null);
+                    setProgress(null);
+                  }
+                }}
+              >
+                {downloading === model.id
+                  ? t("styles.cancelDownload")
+                  : t("styles.download")}
+              </Button>
+            )}
+          </div>
+        ))}
+      </SettingsGroup>
       <SettingsGroup
         title={t("styles.title")}
         description={t("styles.description")}
       >
-        <ToggleSwitch
-          checked={settings.enabled}
-          onChange={(enabled) => void save({ ...settings, enabled })}
-          disabled={saving}
-          label={t("styles.enable")}
-          description={t("styles.enableDescription")}
-          grouped
-        />
         <SettingContainer
           title={t("styles.defaultCategory")}
           description={t("styles.defaultDescription")}
@@ -407,94 +490,6 @@ export const StylesSettings: React.FC = () => {
           )}
         </div>
       </SettingsGroup>
-      <SettingsGroup
-        title={t("styles.localModels")}
-        description={t("styles.localModelsDescription")}
-      >
-        {models.map((model) => (
-          <div key={model.id} className="flex items-center gap-3 p-4">
-            <div className="flex-1 min-w-0">
-              <p className="text-sm font-medium">{model.name}</p>
-              <p className="text-xs text-ink-3">
-                {t(`styles.modelDescriptions.${model.id}`)}
-              </p>
-              <p className="text-xs text-ink-3">
-                {t("styles.modelSize", {
-                  size: Math.round(model.size / 1000000),
-                })}
-              </p>
-              {progress?.id === model.id && downloading === model.id && (
-                <p className="text-xs text-ink-3">
-                  {t("styles.downloadProgress", {
-                    percent: Math.round(
-                      (progress.received / progress.total) * 100,
-                    ),
-                  })}
-                </p>
-              )}
-            </div>
-            {model.downloaded ? (
-              <>
-                <Button
-                  variant={
-                    settings.model_id === model.id ? "primary" : "secondary"
-                  }
-                  size="sm"
-                  disabled={saving}
-                  onClick={() => void save({ ...settings, model_id: model.id })}
-                >
-                  {settings.model_id === model.id
-                    ? t("styles.selected")
-                    : t("styles.select")}
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={saving || !!downloading}
-                  onClick={async () => {
-                    try {
-                      await invoke("delete_style_model", { id: model.id });
-                      await refreshModels();
-                    } catch {
-                      notify({ title: t("styles.modelError") });
-                    }
-                  }}
-                >
-                  {t("styles.deleteModel")}
-                </Button>
-              </>
-            ) : (
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={!!downloading && downloading !== model.id}
-                onClick={async () => {
-                  if (downloading === model.id) {
-                    await invoke("cancel_style_model_download");
-                    return;
-                  }
-                  setDownloading(model.id);
-                  setProgress(null);
-                  try {
-                    await invoke("download_style_model", { id: model.id });
-                    await refreshModels();
-                  } catch (error) {
-                    if (String(error) !== "cancelled")
-                      notify({ title: t("styles.modelError") });
-                  } finally {
-                    setDownloading(null);
-                    setProgress(null);
-                  }
-                }}
-              >
-                {downloading === model.id
-                  ? t("styles.cancelDownload")
-                  : t("styles.download")}
-              </Button>
-            )}
-          </div>
-        ))}
-      </SettingsGroup>
-    </div>
+    </>
   );
 };

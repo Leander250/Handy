@@ -469,6 +469,10 @@ pub(crate) async fn process_transcription_output(
     post_process: bool,
 ) -> ProcessedTranscription {
     let settings = get_settings(app);
+    if post_process && settings.post_process_provider_id == crate::styles::PROVIDER_ID {
+        return process_styled_output(app, transcription, crate::styles::default_selection(app))
+            .await;
+    }
     let mut final_text = transcription.to_string();
     let mut post_processed_text: Option<String> = None;
     let mut post_process_prompt: Option<String> = None;
@@ -562,6 +566,35 @@ fn resolve_explicit_time_corrections(text: &str) -> String {
                 caps[0].to_string()
             }
         })
+        .into_owned()
+}
+
+/// Resolve explicit, adjacent German corrections before the model sees the
+/// transcript. Limit the rules to repeated rejected items and acronym swaps
+/// after a preposition, where the boundaries of the replacement are clear.
+fn prepare_style_transcript(transcription: &str) -> String {
+    static REPEATED_ITEM: Lazy<regex::Regex> = Lazy::new(|| {
+        regex::Regex::new(
+            r"\b(?P<old>\p{L}+),\s*(?i:nee|nein),?\s+(?i:kein(?:e|en|em|er|es)?)\s+(?P<repeated>\p{L}+),\s+(?:(?i:sondern)\s+)?(?P<new>\p{Lu}\p{L}*)\b",
+        )
+        .expect("valid repeated-item correction regex")
+    });
+    static ACRONYM_SWAP: Lazy<regex::Regex> = Lazy::new(|| {
+        regex::Regex::new(
+            r"\b(?P<prefix>(?i:bei|mit|von|über)\s+)\p{Lu}{2,},\s*(?i:nee|nein),?\s+(?i:quatsch|ich meine),\s+(?P<new>\p{Lu}{2,})\b",
+        )
+        .expect("valid acronym correction regex")
+    });
+    let text = resolve_explicit_time_corrections(transcription);
+    let text = REPEATED_ITEM.replace_all(&text, |caps: &regex::Captures<'_>| {
+        if caps["old"].to_lowercase() == caps["repeated"].to_lowercase() {
+            caps["new"].to_string()
+        } else {
+            caps[0].to_string()
+        }
+    });
+    ACRONYM_SWAP
+        .replace_all(&text, "${prefix}${new}")
         .into_owned()
 }
 
@@ -773,7 +806,7 @@ pub(crate) async fn process_styled_output(
     style: crate::styles::StyleSelection,
 ) -> ProcessedTranscription {
     let settings = crate::styles::get_style_settings(app.clone());
-    let prepared = resolve_explicit_time_corrections(transcription);
+    let prepared = prepare_style_transcript(transcription);
     let prompt_style = crate::styles::StyleSelection {
         technical_context: style.technical_context && likely_technical_text(&prepared),
         ..style
@@ -793,6 +826,10 @@ pub(crate) async fn process_styled_output(
     let result = if is_blank_transcription(transcription) {
         None
     } else {
+        debug!(
+            "Local Styles started with model {model_id}, category {:?}, style {:?}",
+            style.category, style.style
+        );
         // Development-only console diagnostics. These intentionally include the
         // dictated text and must never be emitted by production builds.
         #[cfg(debug_assertions)]
@@ -804,16 +841,20 @@ pub(crate) async fn process_styled_output(
             Err(error) => eprintln!("[styles] model failed: {error}; using original transcript"),
         }
         response
-            .map_err(|error| warn!("Local style processing failed: {error}"))
+            .map_err(|error| warn!("Local Styles model request failed: {error}"))
             .ok()
-            .and_then(|text| clean_style_output(&text, transcription))
+            .and_then(|text| {
+                let cleaned = clean_style_output(&text, &prepared);
+                if cleaned.is_none() {
+                    warn!("Local Styles discarded an invalid model response");
+                }
+                cleaned
+            })
             .filter(|text| {
                 let numbers_ok = preserves_numbers(&prepared, text);
                 let technical_ok = preserves_technical_tokens(&prepared, text);
                 if !numbers_ok || !technical_ok {
-                    debug!("Style output rejected: numbers_preserved={numbers_ok}, technical_tokens_preserved={technical_ok}");
-                    #[cfg(debug_assertions)]
-                    eprintln!("[styles] rejected: numbers_preserved={numbers_ok} technical_tokens_preserved={technical_ok}");
+                    warn!("Local Styles discarded a response that changed protected text (numbers preserved: {numbers_ok}, technical tokens preserved: {technical_ok})");
                 }
                 numbers_ok && technical_ok
             })
@@ -834,10 +875,11 @@ pub(crate) async fn process_styled_output(
         eprintln!("[styles] final styled output: {text}");
     }
     let post_process_failed = result.is_none() && !is_blank_transcription(transcription);
-    if post_process_failed {
-        #[cfg(debug_assertions)]
-        eprintln!("[styles] no usable styled output; using original transcript");
-        warn!("Style processing failed; using original transcription");
+    if let Some(text) = &result {
+        debug!(
+            "Local Styles finished (text changed: {})",
+            text != transcription
+        );
     }
     ProcessedTranscription {
         final_text: result.clone().unwrap_or_else(|| transcription.to_string()),
@@ -889,7 +931,8 @@ impl ShortcutAction for TranscribeAction {
             }
         }
 
-        crate::styles::capture(app, self.post_process);
+        let settings = get_settings(app);
+        crate::styles::capture(app, settings.local_styles_enabled());
         let binding_id = binding_id.to_string();
         RECORDING_SESSION.fetch_add(1, Ordering::SeqCst);
         let tray_started = Instant::now();
@@ -898,7 +941,6 @@ impl ShortcutAction for TranscribeAction {
 
         // Get the microphone mode to determine audio feedback timing
         let plan_started = Instant::now();
-        let settings = get_settings(app);
         let is_always_on = settings.always_on_microphone;
 
         let selected_model_info = app
@@ -1071,7 +1113,7 @@ impl ShortcutAction for TranscribeAction {
         play_feedback_sound(app, SoundType::Stop);
 
         let binding_id = binding_id.to_string(); // Clone binding_id for the async task
-        let post_process = self.post_process;
+        let post_process = self.post_process && get_settings(&ah).post_process_enabled;
         let writing_style = crate::styles::take();
         let cancel_generation = rm.cancel_generation();
 
@@ -1462,9 +1504,9 @@ mod tests {
     use super::{
         clean_style_output, complete_unless_cancelled, formal_format, is_blank_transcription,
         likely_technical_text, non_blank_post_processed_text, post_process_transcription,
-        preserves_numbers, preserves_technical_tokens, resolve_explicit_time_corrections,
-        should_use_streaming_overlay, strip_invisible_chars, strip_think_block, style_model_input,
-        very_casual_format, PostProcessOutcome,
+        prepare_style_transcript, preserves_numbers, preserves_technical_tokens,
+        resolve_explicit_time_corrections, should_use_streaming_overlay, strip_invisible_chars,
+        strip_think_block, style_model_input, very_casual_format, PostProcessOutcome,
     };
     use crate::settings::{get_default_settings, AppSettings, OverlayStyle};
     use std::future;
@@ -1601,6 +1643,26 @@ mod tests {
         assert!(!preserves_numbers(&prepared, "Meet at 7:45 PM?"));
         assert!(!preserves_numbers(&prepared, "Meet at 7:30 AM?"));
         assert!(!preserves_numbers("Version 7.30", "Version 7:30"));
+    }
+
+    #[test]
+    fn resolves_explicit_german_item_and_name_corrections() {
+        let spoken = "Hallo, kannst du auf dem Heimweg bitte noch Butter, Milch, Honig, nee kein Honig, Marmelade beim Supermarkt holen und das Paket bei DHL, nee Quatsch, UPS abholen? Danke dir.";
+        let expected = "Hallo, kannst du auf dem Heimweg bitte noch Butter, Milch, Marmelade beim Supermarkt holen und das Paket bei UPS abholen? Danke dir.";
+        let prepared = prepare_style_transcript(spoken);
+        assert_eq!(prepared, expected);
+        assert!(preserves_technical_tokens(&prepared, expected));
+        assert!(!preserves_technical_tokens(&prepared, "Das Paket abholen."));
+
+        for ambiguous in [
+            "Honig oder Marmelade und das Paket bei DHL oder UPS.",
+            "Honig, nee kein Zucker, Marmelade.",
+            "Honig, nee kein Honig, vielleicht finde ich etwas anderes.",
+            "Bei DHL, nee Quatsch, noch einmal darüber nachdenken.",
+            "Bei DHL, nee Quatsch, 12 Pakete.",
+        ] {
+            assert_eq!(prepare_style_transcript(ambiguous), ambiguous);
+        }
     }
 
     #[test]

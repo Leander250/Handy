@@ -4,7 +4,7 @@ Styles refine transcriptions locally using a downloadable text model. Choose a w
 
 ## Set up
 
-1. Open **Styles** in the sidebar and enable **Use styles for dictation**.
+1. Open **Post Process** in the sidebar, turn on **Post Processing**, and choose **Styles** as the **Provider**.
 2. In **Local style models**, download and select a model. Handy currently offers Qwen3 0.6B (about 429 MB) and Qwen2.5 0.5B Instruct (about 491 MB). The download size is not the same as runtime memory use. Downloads require an internet connection; the downloaded model runs locally.
 3. Choose a default category and a writing style for each category.
 4. In **App rules**, search for an installed app, select it, and choose its category. You can also select **Detect an app**, then switch to it within five seconds. Assign the detected app a category.
@@ -22,10 +22,10 @@ Category suggestions in the app list are informational: select a category to cre
 
 1. At recording start, Handy tries to identify the focused app. An explicit app rule determines the category; otherwise Handy uses the default category. It captures the category and style for that recording.
 2. The selected speech model transcribes the audio. The Styles text model receives the transcript, category and style instructions, and any saved custom instructions for that category. It does not receive the audio.
-3. Handy makes a narrow preprocessing pass for explicit adjacent clock-time corrections, then asks the local text model to refine the transcript. Handy checks the response for empty or invalid output, model control text, changed numbers and clock times, and changes to recognized technical tokens. Formal and very casual formatting are applied locally where appropriate.
+3. Handy applies clear adjacent corrections, including clock-time corrections and German corrections such as “Honig, nee kein Honig, Marmelade,” before asking the local model to refine the transcript. Handy checks the response for empty or invalid output, model control text, changed numbers and clock times, and changes to recognized technical tokens. Formal and very casual formatting are applied locally where appropriate.
 4. If the model fails, times out, returns unusable output, or fails a preservation check, Handy uses the original transcript and reports that style processing was skipped. These checks do not detect every possible change in meaning; review important text.
 
-The normal transcription shortcut uses Styles when enabled. The separate post-processing shortcut continues to use its configured post-processing prompt. Custom instructions are additional guidance; the model may not follow every instruction, and the selected style and output checks still apply. History records the selected style and category with the processing prompt; a retry uses the saved selection and current style settings.
+With Styles selected, both dictation shortcuts use the local model. Other providers use the post-processing shortcut and its selected prompt. Custom instructions give the model additional guidance. History records the selected style and category with the processing prompt, and a retry uses the saved selection and current style settings.
 
 ## App detection
 
@@ -39,6 +39,6 @@ Discovery may omit applications installed outside the searched locations, packag
 
 Style model files are stored in Handy's application data directory under `style-models`. Downloads are checked against expected size and SHA-256 before being installed. Local inference runs in an isolated worker process; the text is not sent to an external text-model provider by Styles. The worker has a 30-second timeout, and model loading and generation time depend on hardware and transcript length.
 
-Development builds print the app identifier, category selection, model prompt, transcript, model response, and final styled output to the console. These diagnostics can contain private dictated text; avoid sharing logs without reviewing them. The detailed Styles console diagnostics are disabled in production builds.
+Development builds print the model prompt, transcript, model response, and final styled output to the console. Review diagnostics for private dictated text before sharing them.
 
-If the output is unchanged, verify that Styles is enabled, the selected model is downloaded, and the correct app has an assigned category. Development logs show whether the category came from an app rule, the default for an unmatched app, or the default because foreground detection was unavailable. Model failures and rejected responses fall back to the original text. To run a development build when an installed Handy instance is already running, quit the existing instance first; Handy uses a single-instance mechanism.
+If the output is unchanged, check that Post Processing is on, Styles is the selected provider, and its model is downloaded. If the model fails or Handy rejects the result, the recording overlay and tray report the fallback. Open **Post Process → Log Directory** to find the reason in `handy.log`.

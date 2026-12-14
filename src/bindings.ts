@@ -1557,7 +1557,7 @@ export type StreamTextEvent = { committed: string; tentative: string }
 export type StreamWorkKind = "transcribing" | "polishing"
 export type StyleApp = { id: string; name: string; aliases: string[]; suggested_category: Category | null }
 export type StyleModel = { id: string; name: string; size: number; downloaded: boolean }
-export type StyleSettings = { enabled: boolean; model_id: string; default_category: Category; categories: Partial<{ [key in Category]: WritingStyle }>; apps: Partial<{ [key in string]: Category }>; app_aliases: Partial<{ [key in string]: string }>; custom_prompts: Partial<{ [key in Category]: string }> }
+export type StyleSettings = { model_id: string; default_category: Category; categories: Partial<{ [key in Category]: WritingStyle }>; apps: Partial<{ [key in string]: Category }>; app_aliases: Partial<{ [key in string]: string }>; custom_prompts: Partial<{ [key in Category]: string }> }
 /**
  * UI appearance mode. `System` follows the OS `prefers-color-scheme`; `Light`
  * and `Dark` force one of the two palettes Handy already ships.

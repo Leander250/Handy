@@ -18,13 +18,20 @@ import { ProviderSelect } from "../PostProcessingSettingsApi/ProviderSelect";
 import { BaseUrlField } from "../PostProcessingSettingsApi/BaseUrlField";
 import { ApiKeyField } from "../PostProcessingSettingsApi/ApiKeyField";
 import { ModelSelect } from "../PostProcessingSettingsApi/ModelSelect";
-import { usePostProcessProviderState } from "../PostProcessingSettingsApi/usePostProcessProviderState";
+import {
+  STYLES_PROVIDER_ID,
+  usePostProcessProviderState,
+} from "../PostProcessingSettingsApi/usePostProcessProviderState";
 import { ShortcutInput } from "../ShortcutInput";
 import { useSettings } from "../../../hooks/useSettings";
+import { LogDirectory } from "../debug/LogDirectory";
+import { PostProcessingToggle } from "../PostProcessingToggle";
+import { StylesSettings } from "../styles/StylesSettings";
 
 const PostProcessingSettingsApiComponent: React.FC = () => {
   const { t } = useTranslation();
   const state = usePostProcessProviderState();
+  const usesStyles = state.selectedProviderId === STYLES_PROVIDER_ID;
 
   return (
     <>
@@ -44,7 +51,7 @@ const PostProcessingSettingsApiComponent: React.FC = () => {
         </div>
       </SettingContainer>
 
-      {state.isAppleProvider ? (
+      {usesStyles ? null : state.isAppleProvider ? (
         state.appleIntelligenceUnavailable ? (
           <Alert variant="error" contained>
             {t("settings.postProcessing.api.appleIntelligence.unavailable")}
@@ -134,7 +141,7 @@ const PostProcessingSettingsApiComponent: React.FC = () => {
         </>
       )}
 
-      {!state.isAppleProvider && (
+      {!usesStyles && !state.isAppleProvider && (
         <SettingContainer
           title={t("settings.postProcessing.api.model.title")}
           description={
@@ -464,24 +471,42 @@ PostProcessingSettingsPrompts.displayName = "PostProcessingSettingsPrompts";
 
 export const PostProcessingSettings: React.FC = () => {
   const { t } = useTranslation();
+  const { getSetting } = useSettings();
+  const enabled = getSetting("post_process_enabled");
+  const usesStyles =
+    getSetting("post_process_provider_id") === STYLES_PROVIDER_ID;
 
   return (
     <div className="max-w-3xl w-full mx-auto space-y-6">
-      <SettingsGroup title={t("settings.postProcessing.hotkey.title")}>
-        <ShortcutInput
-          shortcutId="transcribe_with_post_process"
-          descriptionMode="tooltip"
-          grouped={true}
-        />
-      </SettingsGroup>
-
-      <SettingsGroup title={t("settings.postProcessing.api.title")}>
+      <SettingsGroup
+        title={t("sidebar.postProcessing")}
+        description={t(
+          usesStyles
+            ? "styles.providerDescription"
+            : "styles.shortcutDescription",
+        )}
+      >
+        <PostProcessingToggle grouped />
         <PostProcessingSettingsApi />
       </SettingsGroup>
-
-      <SettingsGroup title={t("settings.postProcessing.prompts.title")}>
-        <PostProcessingSettingsPrompts />
-      </SettingsGroup>
+      {usesStyles ? (
+        <StylesSettings />
+      ) : (
+        <>
+          {enabled && (
+            <SettingsGroup title={t("settings.postProcessing.hotkey.title")}>
+              <ShortcutInput
+                shortcutId="transcribe_with_post_process"
+                grouped
+              />
+            </SettingsGroup>
+          )}
+          <SettingsGroup title={t("settings.postProcessing.prompts.title")}>
+            <PostProcessingSettingsPrompts />
+          </SettingsGroup>
+        </>
+      )}
+      <LogDirectory />
     </div>
   );
 };
